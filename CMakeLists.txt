@@ -33,6 +33,7 @@ message(STATUS "Building ${TARGET_NAME}")
 
 add_subdirectory(database)
 add_subdirectory(src/version)
+add_subdirectory(src/usb)
 add_subdirectory(src/ps2)
 add_subdirectory(src/ps1)
 if (SD2PSX_WITH_PSRAM)
@@ -52,12 +53,6 @@ add_executable(${TARGET_NAME}
     src/wear_leveling/wear_leveling_rp2040_flash.c
 
     ext/fnv/hash_64a.c
-    src/usb/mca_bridge.c
-    src/usb/mca_device.c
-    src/usb/mca_page.c
-    src/usb/mca_protocol.c
-    src/usb/usb_descriptors.c
-    src/usb/usb_storage.c
 )
 
 target_compile_definitions(
@@ -67,7 +62,6 @@ target_compile_definitions(
 
 target_include_directories(${TARGET_NAME} PUBLIC
     ext/fnv
-    src/usb
 )
 
 target_link_libraries(${TARGET_NAME}
@@ -82,6 +76,7 @@ target_link_libraries(${TARGET_NAME}
         sd2psx_common
         ps1_card
         ps2_card
+        sd2psx_usb
         sd_fat
         tinyusb_device
         tinyusb_board
@@ -93,6 +88,7 @@ set_target_properties(${TARGET_NAME} PROPERTIES PICO_TARGET_LINKER_SCRIPT ${CMAK
 # Common Lib
 
 add_library(sd2psx_common STATIC
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/reset_bin_trace.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/util.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/debug.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/input.c
@@ -136,6 +132,7 @@ if (SD2PSX_WITH_GUI)
     target_compile_definitions(sd2psx_common PUBLIC "WITH_GUI=1")
     target_sources(sd2psx_common PRIVATE
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/gui.c
+                ${CMAKE_CURRENT_SOURCE_DIR}/src/gui_menu.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/oled.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/splash.c
                 ${CMAKE_CURRENT_SOURCE_DIR}/src/ui_menu.c

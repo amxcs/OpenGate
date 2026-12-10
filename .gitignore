@@ -5,3 +5,9 @@ keys.c
 gamedbps*.dat
 src/version/version.c
 *.uf2
+.env
+*/__pycache__
+build-wsl
+ps2_boot/boot_irx/obj
+ps2_boot/boot_irx/*.elf
+ps2_boot/boot_irx/*.irx

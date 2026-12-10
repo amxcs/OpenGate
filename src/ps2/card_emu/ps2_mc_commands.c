@@ -11,6 +11,7 @@
 #include "pico/platform.h"
 #include "pico/time.h"
 #include "ps2_cardman.h"
+#include "opengate_builtin.h"
 #include "ps2_mc_auth.h"
 #include "ps2_mc_internal.h"
 #include "ps2_mc_data_interface.h"
@@ -21,7 +22,7 @@
 
 
 #if LOG_LEVEL_PS2_MC == 0
-#define log(x...)
+#define log(x...) ((void)0)
 #else
 #define log(level, fmt, x...) LOG_PRINT(LOG_LEVEL_PS2_MC, level, fmt, ##x)
 #endif
@@ -157,12 +158,17 @@ inline __attribute__((always_inline)) void __time_critical_func(ps2_mc_cmd_setRe
     delayed_response(0xFF, PS2_MAX_ACK_DELAY_SHORT, __func__);
     receiveOrNextCmd(&raw.a[3]);
     read_sector = raw.addr;
-    ps2_mc_data_interface_setup_read_page(read_sector, true, false);
+    /* No look-ahead for the built-in card: every page the console asks for
+     * must be a real, logged read (see opengate_builtin.c's trace log). */
+    ps2_mc_data_interface_setup_read_page(read_sector, !ps2_cardman_builtin_active(), false);
     delayed_response(0xFF, PS2_MAX_ACK_DELAY_SHORT, __func__);
     receiveOrNextCmd(&ck);
     delayed_response(0x2B, PS2_MAX_ACK_DELAY_SHORT, __func__);
     receiveOrNextCmd(&_);
     (void)ck;  // TODO: validate checksum
+    opengate_log_request(read_sector, ps2_cardman_builtin_active());
+    if (ps2_cardman_builtin_active())
+        opengate_builtin_note_request(read_sector);
 
     readptr = 0;
 
@@ -363,7 +369,10 @@ inline __attribute__((always_inline)) void __time_critical_func(ps2_mc_cmd_readD
 
         if (readptr == PS2_PAGE_SIZE) {
             /* a game may read more than one 528-byte sector in a sequence of read ops, e.g. re4 */
-            ps2_mc_data_interface_setup_read_page(read_sector + 1, true, false);
+            if (ps2_cardman_builtin_active())
+                opengate_builtin_note_delivered(read_sector);
+            if (!ps2_cardman_builtin_active() || !opengate_builtin_is_trace_page(read_sector))
+                ps2_mc_data_interface_setup_read_page(read_sector + 1, !ps2_cardman_builtin_active(), false);
             if (sz - i > 16) {
                 log(LOG_TRACE, "> read beyond page\n");
                 ecc_delay = true;

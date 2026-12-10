@@ -16,7 +16,7 @@
 #include "pico/time.h"
 #include "sd.h"
 #include "settings.h"
-#include "usb/mca_device.h"
+#include "usb/usb_session.h"
 #include "usb/usb_storage.h"
 #if WITH_PSRAM
 #include "psram/psram.h"
@@ -145,8 +145,11 @@ int main() {
             mode_deinit = ps1_deinit;
         }
 
-        mode_init();
+        /* Enumerate as early as possible. Class requests are only handled
+         * from usb_session_poll(), i.e. after mode_init() has finished (SD
+         * handover for mass storage, card backend for MCA). */
         usb_session_start();
+        mode_init();
         while (true) {
             usb_session_poll();
             debug_task();
@@ -154,8 +157,7 @@ int main() {
             if (!usb_session_continue(mode_running))
                 break;
         }
-        usb_session_drain();
-        usb_session_stop();
+        usb_session_end_mode();
         mode_deinit();
 
         // ReArm PS2 retry counter

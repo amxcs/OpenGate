@@ -72,6 +72,9 @@ bool ps2_cardman_is_idle(void);
 bool ps2_cardman_builtin_active(void);
 void ps2_cardman_builtin_elf_closed(void);
 void ps2_cardman_opengate_notify_reset(void);
+/* BIOS220 late detection: preserve live PIO/auth and gate media commands. */
+void ps2_cardman_opengate_notify_auth_reset(void);
+bool ps2_cardman_opengate_auth_pending(void);
 /* True while the next ps2_cardman_open() will mount the builtin card. */
 bool ps2_cardman_opengate_switch_pending(void);
 /* Real-reset signature: a console boot probes the bus with a burst of ~22

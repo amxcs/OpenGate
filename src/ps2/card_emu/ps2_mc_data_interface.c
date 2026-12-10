@@ -18,6 +18,7 @@
 #endif
 #include "ps2_mc_internal.h"
 #include "ps2_cardman.h"
+#include "opengate_builtin.h"
 
 #include "debug.h"
 
@@ -33,6 +34,11 @@
 
 #define PAGE_CACHE_SIZE ( WRITE_CACHE + ERASE_CACHE + READ_CACHE )
 #define MAX_READ_AHEAD  1
+
+#if WITH_PSRAM
+uint8_t cache[PAGE_CACHE_SIZE * PS2_PAGE_SIZE];
+_Static_assert(sizeof(cache) >= BIGMEM_CACHE_MIN_BYTES, "shared cache too small");
+#endif
 
 #define MAX_TIME_SLICE  ( 5 * 1000 )
 
@@ -66,6 +72,11 @@ static void ps2_mc_data_interface_invalidate_read(void);
 
 
 static inline void __time_critical_func(push_op)(volatile ps2_mcdi_page_t* op) {
+    /* Reads may be abandoned if the queue stays full (the console retries);
+     * writes and erases must never be dropped. */
+    const bool droppable = (op->page_state == PAGE_READ_REQ)
+                        || (op->page_state == PAGE_READ_AHEAD_REQ);
+    uint32_t spin = 500000U;
     while (true) {
         critical_section_enter_blocking(&crit);
         if (!queue_full) {
@@ -91,6 +102,8 @@ static inline void __time_critical_func(push_op)(volatile ps2_mcdi_page_t* op) {
             return;
         }
         critical_section_exit(&crit);
+        if (droppable && --spin == 0)    /* never wedge core 1 on a full queue */
+            return;
         tight_loop_contents();
     }
 }
@@ -207,7 +220,10 @@ void __time_critical_func(ps2_mc_data_interface_setup_read_page)(uint32_t page, 
                         readahead_read->page_state = PAGE_EMPTY;
                         critical_section_exit(&crit);
                     } else {
-                        while (curr_read->page_state == PAGE_READ_REQ) {tight_loop_contents();}
+                        {   /* bounded: core 0 may be busy flushing the OLED */
+                            uint32_t spin = 500000U;
+                            while ((curr_read->page_state == PAGE_READ_REQ) && spin--) {tight_loop_contents();}
+                        }
                         log(LOG_TRACE, "%s setting up read for %u\n", __func__, page);
                         critical_section_enter_blocking(&crit);
                         curr_read->page = page;
@@ -273,7 +289,9 @@ volatile ps2_mcdi_page_t* __time_critical_func(ps2_mc_data_interface_get_page)(u
         } else {
             if (curr_read->page_state == PAGE_EMPTY || curr_read->page != page) {
                 log(LOG_WARN, "%s miss %u\n", __func__, page);
-                ps2_mc_data_interface_setup_read_page(page, true, true);
+                /* OpenGate: no look-ahead, so every page the console asks for
+                 * is a real read (the boot trace depends on that). */
+                ps2_mc_data_interface_setup_read_page(page, !ps2_cardman_builtin_active(), true);
             }
             ret = curr_read;
 
@@ -512,7 +530,9 @@ void ps2_mc_data_interface_task(void) {
                         break;
                     case PAGE_READ_AHEAD_REQ:
                         log(LOG_INFO, "%s Reading ahead page %u\n", __func__, page_p->page);
+                        opengate_builtin_readahead(true);
                         ps2_cardman_read_sector(page_p->page, page_p->data);
+                        opengate_builtin_readahead(false);
                         ps2_mc_data_interface_set_page(page_p, page_p->page, PAGE_READ_AHEAD_AVAILABLE);
                         break;
                     case PAGE_WRITE_REQ:
